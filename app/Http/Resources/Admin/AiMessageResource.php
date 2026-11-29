@@ -18,6 +18,7 @@ class AiMessageResource extends JsonResource
             'id' => $this->id,
             'session_id' => $this->session_id,
             'user_id' => $this->user_id,
+            'user_name' => $this->user?->name,
             'role' => $this->role,
             'content' => $this->content,
             'meta' => [

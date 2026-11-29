@@ -1,5 +1,5 @@
 <script setup lang="ts">
-    import { onMounted, reactive } from 'vue';
+    import { onMounted, onUnmounted, reactive, ref } from 'vue';
 
     import 'swiper/css';
     import 'swiper/css/effect-fade';
@@ -12,14 +12,19 @@
 
     const modules = [Autoplay, EffectFade, Navigation, Pagination];
 
+    interface SlideImage {
+        webp: string;
+        png: string;
+    }
+
     interface Slide {
         id: number;
         title: string;
         description: string;
         buttonText: string;
         route: string;
-        image: string;
         color: string;
+        images: SlideImage[];
     }
 
     const slides: Slide[] = [
@@ -30,8 +35,11 @@
                 'Натуральное молоко, крафтовые сыры и домашнее масло с нашего пастбища — к вашему столу.',
             buttonText: 'В магазин',
             route: 'catalog.index',
-            image: '/images/hero/slide1.jpg',
             color: 'text-rancho-forest',
+            images: Array.from({ length: 5 }, (_, i) => ({
+                webp: `/images/hero/slide1/slide1lay${i + 1}.webp`,
+                png: `/images/hero/slide1/slide1lay${i + 1}.png`,
+            })),
         },
         {
             id: 2,
@@ -40,17 +48,20 @@
                 'У каждого животного здесь есть имя, характер и своя история. Давайте знакомиться!',
             buttonText: 'К животным',
             route: 'animals.index',
-            image: '/images/hero/slide2.jpg',
             color: 'text-rancho-forest',
+            images: Array.from({ length: 6 }, (_, i) => ({
+                webp: `/images/hero/slide2/slide2lay${i + 1}.webp`,
+                png: `/images/hero/slide2/slide2lay${i + 1}.png`,
+            })),
         },
     ];
 
-    // ─────────────── Состояние загрузки картинок ───────────────
+    // Загрузка изображений
     const loaded = reactive<Record<number, boolean>>({});
 
     function markLoaded(id: number) {
         if (loaded[id]) return;
-        // два rAF — гарантия, что opacity-0 отрисован до смены на opacity-100
+
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
                 loaded[id] = true;
@@ -58,41 +69,125 @@
         });
     }
 
-    onMounted(() => {
-        if (typeof window === 'undefined') return;
+    // Параллакс
+    const parallax = reactive({
+        x: 0,
+        y: 0,
+    });
 
-        slides.forEach((slide) => {
-            const img = new Image();
-            img.onload = () => markLoaded(slide.id);
-            img.onerror = () => {
-                // при ошибке убираем скелетон, чтобы не висел вечно
-                loaded[slide.id] = true;
-            };
-            img.src = slide.image;
+    const heroSection = ref<HTMLElement | null>(null);
 
-            // если картинка уже в кэше, onload мог не выстрелить
-            if (img.complete && img.naturalWidth > 0) {
-                markLoaded(slide.id);
-            }
+    const scrollProgress = ref(0);
+
+    function handleScroll() {
+        if (!heroSection.value) return;
+
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            return;
+        }
+
+        const rect = heroSection.value.getBoundingClientRect();
+
+        const distance =
+            (window.innerHeight / 2 - (rect.top + rect.height / 2)) / window.innerHeight;
+
+        scrollProgress.value = Math.max(-1, Math.min(1, distance));
+    }
+
+    let animationFrame = 0;
+
+    function handleMouseMove(event: MouseEvent) {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            return;
+        }
+
+        const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+
+        const x = (event.clientX - rect.left) / rect.width - 0.5;
+        const y = (event.clientY - rect.top) / rect.height - 0.5;
+
+        cancelAnimationFrame(animationFrame);
+
+        animationFrame = requestAnimationFrame(() => {
+            parallax.x = x;
+            parallax.y = y;
         });
+    }
+
+    function resetParallax() {
+        parallax.x = 0;
+        parallax.y = 0;
+    }
+
+    onMounted(() => {
+        slides.forEach((slide) => {
+            Promise.all(
+                slide.images.map(
+                    ({ webp, png }) =>
+                        new Promise<void>((resolve) => {
+                            const img = new Image();
+
+                            img.onload = () => resolve();
+
+                            img.onerror = () => {
+                                const fallback = new Image();
+
+                                fallback.onload = () => resolve();
+                                fallback.onerror = () => resolve();
+                                fallback.src = png;
+                            };
+
+                            img.src = webp;
+
+                            if (img.complete) {
+                                resolve();
+                            }
+                        }),
+                ),
+            ).then(() => {
+                markLoaded(slide.id);
+            });
+        });
+
+        window.addEventListener('scroll', handleScroll, {
+            passive: true,
+        });
+
+        window.addEventListener('resize', handleScroll);
+
+        handleScroll();
+    });
+
+    onUnmounted(() => {
+        cancelAnimationFrame(animationFrame);
+
+        window.removeEventListener('scroll', handleScroll);
+        window.removeEventListener('resize', handleScroll);
     });
 </script>
 
 <template>
     <AppContainer class="relative mt-4 py-4 sm:mt-0 lg:pb-8">
         <section
+            ref="heroSection"
             class="relative w-full overflow-hidden md:aspect-[213/117]"
             aria-label="Популярные разделы сайта"
         >
             <swiper
                 :modules="modules"
                 :slides-per-view="1"
-                :effect="'fade'"
+                effect="fade"
                 :speed="1500"
                 :loop="true"
-                :pagination="{ el: '.custom-pagination', clickable: true }"
-                role="region"
-                :autoplay="{ delay: 5000, disableOnInteraction: false, pauseOnMouseEnter: true }"
+                :pagination="{
+                    el: '.custom-pagination',
+                    clickable: true,
+                }"
+                :autoplay="{
+                    delay: 5000,
+                    disableOnInteraction: false,
+                    pauseOnMouseEnter: true,
+                }"
                 class="h-full w-full"
             >
                 <swiper-slide
@@ -102,25 +197,52 @@
                     aria-roledescription="slide"
                     :aria-label="`Слайд ${slide.id} из ${slides.length}`"
                 >
-                    <div class="relative h-full w-full">
-                        <!-- Контейнер картинки -->
+                    <div
+                        class="relative h-full w-full"
+                        @mousemove="handleMouseMove"
+                        @mouseleave="resetParallax"
+                    >
+                        <!-- Контейнер параллакса -->
                         <div
-                            class="relative mb-6 aspect-[213/117] w-full overflow-hidden sm:mb-0 md:absolute md:inset-0"
+                            class="relative mb-6 aspect-[213/117] w-full overflow-hidden rounded-xl sm:mb-0 md:absolute md:inset-0 md:h-full"
                         >
-                            <!-- Скелетон под фоном -->
+                            <!-- Skeleton -->
                             <div
                                 v-if="!loaded[slide.id]"
-                                class="hero-skeleton absolute inset-0"
+                                class="hero-skeleton absolute inset-0 z-20"
                                 aria-hidden="true"
                             />
 
-                            <!-- Фон: тот же bg-cover, что был, + плавное проявление -->
+                            <!-- Сцена параллакса -->
                             <div
-                                class="absolute inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-700 ease-out"
-                                :class="loaded[slide.id] ? 'opacity-100' : 'opacity-0'"
-                                :style="{ backgroundImage: `url(${slide.image})` }"
-                                aria-hidden="true"
-                            ></div>
+                                class="parallax-scene absolute inset-0"
+                                :class="{ 'scene-loaded': loaded[slide.id] }"
+                            >
+                                <picture
+                                    v-for="(image, index) in slide.images"
+                                    :key="image.webp"
+                                    class="parallax-layer"
+                                    :style="{
+                                        zIndex: index + 1,
+                                        transform: `
+                                            translate3d(
+                                                ${-parallax.x * (index + 1) * 8}px,
+                                                ${-parallax.y * (index + 1) * 12 + scrollProgress * (index + 1) * 12}px,
+                                                0
+                                            )
+                                        `,
+                                    }"
+                                >
+                                    <source :srcset="image.webp" type="image/webp" />
+
+                                    <img
+                                        :src="image.png"
+                                        alt="slide"
+                                        aria-hidden="true"
+                                        class="parallax-image"
+                                    />
+                                </picture>
+                            </div>
                         </div>
 
                         <HeroSlideContent
@@ -164,6 +286,12 @@
         cursor: pointer;
     }
 
+    .custom-pagination :deep(.swiper-pagination-bullet-active) {
+        background-color: #d4a373;
+        opacity: 1;
+        transform: scale(1.3);
+    }
+
     @media (max-width: 640px) {
         .custom-pagination :deep(.swiper-pagination-bullet) {
             width: 6px;
@@ -171,13 +299,61 @@
         }
     }
 
-    .custom-pagination :deep(.swiper-pagination-bullet-active) {
-        background-color: #d4a373;
-        opacity: 1;
-        transform: scale(1.3);
+    /* Параллакс */
+    .parallax-scene {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        opacity: 0;
+        transition: opacity 700ms ease;
     }
 
-    /* Слайды в fade-режиме: накладываются друг на друга */
+    .parallax-scene.scene-loaded {
+        opacity: 1;
+    }
+
+    .parallax-layer {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        object-position: 50% 50%;
+
+        pointer-events: none;
+        user-select: none;
+
+        will-change: transform;
+        transition: transform 150ms ease-out;
+    }
+
+    /* Skeleton */
+    .hero-skeleton {
+        background-color: #fcfaf5;
+        background-image: linear-gradient(
+            110deg,
+            #fcfaf5 0%,
+            #fcfaf5 35%,
+            #f2ede0 50%,
+            #fcfaf5 65%,
+            #fcfaf5 100%
+        );
+        background-size: 200% 100%;
+        animation: hero-shimmer 1.8s ease-in-out infinite;
+    }
+
+    @keyframes hero-shimmer {
+        0% {
+            background-position: 100% 0;
+        }
+
+        100% {
+            background-position: -100% 0;
+        }
+    }
+
+    /* Fade */
     :deep(.swiper-fade .swiper-slide) {
         opacity: 0 !important;
         transition: opacity 0.8s ease;
@@ -189,39 +365,19 @@
         pointer-events: auto;
     }
 
-    .swiper-wrapper {
+    :deep(.swiper-wrapper) {
         transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1) !important;
-    }
-
-    .hero-skeleton {
-        background-color: #fcfaf5; /* rancho-paper */
-        background-image: linear-gradient(
-            110deg,
-            #fcfaf5 0%,
-            #fcfaf5 35%,
-            #f2ede0 50%,
-            #fcfaf5 65%,
-            #fcfaf5 100%
-        );
-        background-size: 200% 100%;
-        border-radius: 0.75rem;
-        background-position: 100% 0;
-        animation: hero-shimmer 1.8s ease-in-out infinite;
-    }
-
-    @keyframes hero-shimmer {
-        0% {
-            background-position: 100% 0;
-        }
-        100% {
-            background-position: -100% 0;
-        }
     }
 
     @media (prefers-reduced-motion: reduce) {
         .hero-skeleton {
             animation: none;
             background-image: none;
+        }
+
+        .parallax-layer {
+            transition: none;
+            transform: none !important;
         }
     }
 </style>

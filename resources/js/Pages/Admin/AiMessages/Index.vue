@@ -13,6 +13,7 @@
     import AdminEmptyState from '@/Components/Admin/Shared/AdminEmptyState.vue';
     import AdminPageHeader from '@/Components/Admin/Shared/AdminPageHeader.vue';
     import AdminPagination from '@/Components/Shared/MainPagination.vue';
+    import BaseSmartTime from '@/Components/UI/BaseSmartTime.vue';
     import StatCard from '@/Components/UI/StatCard.vue';
     import AdminLayout from '@/Layouts/AdminLayout.vue';
     import { useAdminCrud } from '@/composables/crud/useAdminCrud';
@@ -91,6 +92,16 @@
             : role === 'assistant'
               ? 'text-rancho-mint'
               : 'text-rancho-ink-500';
+
+    const isNewSession = (index: number): boolean => {
+        if (index === 0) return true;
+        return props.messages.data[index].session_id !== props.messages.data[index - 1].session_id;
+    };
+
+    const sameSessionCount = (index: number): number => {
+        const sessionId = props.messages.data[index].session_id;
+        return props.messages.data.filter((m) => m.session_id === sessionId).length;
+    };
 </script>
 
 <template>
@@ -157,24 +168,39 @@
                 <div
                     v-for="(msg, index) in messages.data"
                     :key="msg.id"
-                    class="group rounded-2xl border border-rancho-ink-800 bg-rancho-ink-900/50 p-4 sm:p-5"
+                    class="group rounded-2xl border bg-rancho-ink-900/50 p-4 transition-colors sm:p-5"
+                    :class="
+                        isNewSession(index)
+                            ? 'border-rancho-ink-700 ring-1 ring-rancho-ink-700'
+                            : 'border-t-dashed border-rancho-ink-800 border-t-rancho-ink-700'
+                    "
                     :style="{ '--i': index }"
                 >
+                    <!-- Бейдж «новая сессия» — показываем только на первом сообщении группы -->
                     <div
-                        class="mb-2 flex flex-wrap items-center gap-3 text-[10px] uppercase tracking-widest"
+                        v-if="isNewSession(index)"
+                        class="mb-4 flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-rancho-mint"
                     >
-                        <span class="font-black" :class="roleColor(msg.role)">
-                            {{ roleLabel(msg.role) }}
-                        </span>
-                        <span class="text-rancho-ink-500"> #{{ msg.id }} </span>
+                        <ChatBubbleLeftRightIcon class="h-3.5 w-3.5" />
+                        Диалог {{ msg.session_id?.slice(0, 8) ?? '—' }}
                         <span class="text-rancho-ink-500">
-                            сессия: {{ msg.session_id?.slice(0, 8) ?? '—' }}
+                            ({{ sameSessionCount(index) }} сообщ.)
                         </span>
-                        <span v-if="msg.user_id" class="text-rancho-ink-500">
-                            user: {{ msg.user_id }}
+                    </div>
+
+                    <div class="mb-4 flex flex-wrap items-center gap-3 text-[10px] tracking-widest">
+                        <span class="font-black uppercase" :class="roleColor(msg.role)">
+                            {{ roleLabel(msg.role) }}
+                            <span
+                                v-if="msg.user_name && msg.role === 'user'"
+                                class="text-rancho-ink-500"
+                            >
+                                ({{ msg.user_name }})
+                            </span>
                         </span>
+
                         <span class="ml-auto text-rancho-ink-500">
-                            {{ msg.created_at }}
+                            <BaseSmartTime :date="msg.created_at" theme="dark" />
                         </span>
                     </div>
 
