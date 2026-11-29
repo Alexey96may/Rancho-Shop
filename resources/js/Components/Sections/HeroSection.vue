@@ -59,6 +59,36 @@
     // Загрузка изображений
     const loaded = reactive<Record<number, boolean>>({});
 
+    function preloadImage(webp: string, png: string): Promise<void> {
+        return new Promise((resolve) => {
+            const fallback = () => {
+                const img = new Image();
+
+                img.onload = () => resolve();
+                img.onerror = () => resolve();
+                img.src = png;
+
+                if (img.complete) {
+                    resolve();
+                }
+            };
+
+            const img = new Image();
+
+            img.onload = () => resolve();
+            img.onerror = fallback;
+            img.src = webp;
+
+            if (img.complete) {
+                if (img.naturalWidth > 0) {
+                    resolve();
+                } else {
+                    fallback();
+                }
+            }
+        });
+    }
+
     function markLoaded(id: number) {
         if (loaded[id]) return;
 
@@ -76,15 +106,16 @@
     });
 
     const heroSection = ref<HTMLElement | null>(null);
-
     const scrollProgress = ref(0);
 
-    function handleScroll() {
-        if (!heroSection.value) return;
+    let animationFrame = 0;
 
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            return;
-        }
+    function prefersReducedMotion() {
+        return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+
+    function handleScroll() {
+        if (!heroSection.value || prefersReducedMotion()) return;
 
         const rect = heroSection.value.getBoundingClientRect();
 
@@ -94,14 +125,12 @@
         scrollProgress.value = Math.max(-1, Math.min(1, distance));
     }
 
-    let animationFrame = 0;
-
     function handleMouseMove(event: MouseEvent) {
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            return;
-        }
+        if (prefersReducedMotion()) return;
 
         const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+
+        if (!rect.width || !rect.height) return;
 
         const x = (event.clientX - rect.left) / rect.width - 0.5;
         const y = (event.clientY - rect.top) / rect.height - 0.5;
@@ -121,38 +150,12 @@
 
     onMounted(() => {
         slides.forEach((slide) => {
-            Promise.all(
-                slide.images.map(
-                    ({ webp, png }) =>
-                        new Promise<void>((resolve) => {
-                            const img = new Image();
-
-                            img.onload = () => resolve();
-
-                            img.onerror = () => {
-                                const fallback = new Image();
-
-                                fallback.onload = () => resolve();
-                                fallback.onerror = () => resolve();
-                                fallback.src = png;
-                            };
-
-                            img.src = webp;
-
-                            if (img.complete) {
-                                resolve();
-                            }
-                        }),
-                ),
-            ).then(() => {
+            Promise.all(slide.images.map(({ webp, png }) => preloadImage(webp, png))).then(() => {
                 markLoaded(slide.id);
             });
         });
 
-        window.addEventListener('scroll', handleScroll, {
-            passive: true,
-        });
-
+        window.addEventListener('scroll', handleScroll, { passive: true });
         window.addEventListener('resize', handleScroll);
 
         handleScroll();
@@ -237,7 +240,7 @@
 
                                     <img
                                         :src="image.png"
-                                        alt="slide"
+                                        alt=""
                                         aria-hidden="true"
                                         class="parallax-image"
                                     />
@@ -318,14 +321,18 @@
         display: block;
         width: 100%;
         height: 100%;
-        object-fit: contain;
-        object-position: 50% 50%;
-
         pointer-events: none;
         user-select: none;
-
         will-change: transform;
         transition: transform 150ms ease-out;
+    }
+
+    .parallax-image {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        object-position: 50% 50%;
     }
 
     /* Skeleton */
