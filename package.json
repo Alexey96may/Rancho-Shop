@@ -61,7 +61,7 @@
         "@tiptap/extension-underline": "^3.22.4",
         "@tiptap/pm": "^3.22.4",
         "@tiptap/starter-kit": "^3.22.4",
-        "@tiptap/vue-3": "^3.22.4",
+        "@tiptap/vue-3": "^3.35.2",
         "@turf/turf": "^7.3.4",
         "@vue/server-renderer": "^3.5.43",
         "apexcharts": "^5.11.0",
